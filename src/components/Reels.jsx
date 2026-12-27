@@ -33,6 +33,25 @@ function getVideoSrc(num) {
   return cloudinaryUrls[num] ?? `/videos/reel (${num}).MOV`;
 }
 
+function formatTime(value) {
+  if (!Number.isFinite(value)) return '0:00';
+  const minutes = Math.floor(value / 60);
+  const seconds = Math.floor(value % 60).toString().padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+function ControlIcon({ name }) {
+  const paths = {
+    play: <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none" />,
+    pause: <><path d="M8 5v14" /><path d="M16 5v14" /></>,
+    volume: <><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M15 9a5 5 0 0 1 0 6" /><path d="M18 6a9 9 0 0 1 0 12" /></>,
+    muted: <><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="m16 9 5 6m0-6-5 6" /></>,
+    fullscreen: <><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M16 3h3a2 2 0 0 1 2 2v3" /><path d="M21 16v3a2 2 0 0 1-2 2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /></>,
+  };
+
+  return <svg className="reel-control-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+
 function getPosterSrc(num) {
   return getVideoSrc(num)
     .replace('/video/upload/', '/video/upload/so_0,w_480,q_auto/')
@@ -51,7 +70,15 @@ const reels = Object.keys(cloudinaryUrls).map((key, index) => {
 
 export default function Reels() {
   const [activeReel, setActiveReel] = useState(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
   const playerRef = useRef(null);
+  const pendingPositionRef = useRef(null);
+  const pendingPlaybackRef = useRef(null);
+  const scrubbingRef = useRef(false);
 
   useEffect(() => {
     if (!activeReel) return undefined;
@@ -71,8 +98,28 @@ export default function Reels() {
   const startFromBeginning = () => {
     const video = playerRef.current;
     if (!video) return;
-    video.currentTime = 0;
-    video.play().catch(() => {});
+    const shouldResume = pendingPlaybackRef.current;
+    video.currentTime = pendingPositionRef.current ?? 0;
+    pendingPositionRef.current = null;
+    pendingPlaybackRef.current = null;
+    setCurrentTime(video.currentTime);
+    setDuration(video.duration || 0);
+    if (shouldResume === false) video.pause();
+    else video.play().catch(() => {});
+  };
+
+  const togglePlayback = () => {
+    const video = playerRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  };
+
+  const toggleMute = () => {
+    const video = playerRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setIsMuted(video.muted);
   };
 
   return (
@@ -123,12 +170,87 @@ export default function Reels() {
                 className="reel-modal-video"
                 src={getVideoSrc(activeReel.num)}
                 poster={getPosterSrc(activeReel.num)}
-                controls
                 autoPlay
                 playsInline
                 preload="auto"
                 onLoadedMetadata={startFromBeginning}
+                onTimeUpdate={(event) => {
+                  if (!scrubbingRef.current) setCurrentTime(event.currentTarget.currentTime);
+                }}
+                onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onVolumeChange={(event) => {
+                  setVolume(event.currentTarget.volume);
+                  setIsMuted(event.currentTarget.muted);
+                }}
               />
+              <div className="reel-controls" aria-label="Video controls">
+                <input
+                  className="reel-timeline"
+                  type="range"
+                  min="0"
+                  max={duration || 0}
+                  step="0.1"
+                  value={Math.min(currentTime, duration || 0)}
+                  aria-label="Video timeline"
+                  style={{ '--progress': `${duration ? (currentTime / duration) * 100 : 0}%` }}
+                  onFocus={() => { scrubbingRef.current = true; }}
+                  onBlur={() => {
+                    scrubbingRef.current = false;
+                    if (playerRef.current) setCurrentTime(playerRef.current.currentTime);
+                  }}
+                  onPointerDown={() => { scrubbingRef.current = true; }}
+                  onPointerUp={() => {
+                    scrubbingRef.current = false;
+                    if (playerRef.current) setCurrentTime(playerRef.current.currentTime);
+                  }}
+                  onPointerCancel={() => { scrubbingRef.current = false; }}
+                  onChange={(event) => {
+                    const time = Number(event.target.value);
+                    if (playerRef.current) playerRef.current.currentTime = time;
+                    setCurrentTime(time);
+                  }}
+                />
+                <div className="reel-controls-row">
+                  <button className="reel-control-btn reel-play-control" onClick={togglePlayback} aria-label={isPlaying ? 'Pause' : 'Play'}>
+                    <ControlIcon name={isPlaying ? 'pause' : 'play'} />
+                  </button>
+                  <span className="reel-time">{formatTime(currentTime)} <span>/</span> {formatTime(duration)}</span>
+                  <div className="reel-control-spacer" />
+                  <button className="reel-control-btn" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'}>
+                    <ControlIcon name={isMuted || volume === 0 ? 'muted' : 'volume'} />
+                  </button>
+                  <input
+                    className="reel-volume"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={isMuted ? 0 : volume}
+                    aria-label="Volume"
+                    style={{ '--volume': `${(isMuted ? 0 : volume) * 100}%` }}
+                    onChange={(event) => {
+                      const nextVolume = Number(event.target.value);
+                      if (playerRef.current) {
+                        playerRef.current.volume = nextVolume;
+                        playerRef.current.muted = nextVolume === 0;
+                      }
+                      setVolume(nextVolume);
+                      setIsMuted(nextVolume === 0);
+                    }}
+                  />
+                  <button
+                    className="reel-control-btn"
+                    aria-label="Fullscreen"
+                    onClick={() => {
+                      const video = playerRef.current;
+                      if (document.fullscreenElement) document.exitFullscreen?.();
+                      else video?.requestFullscreen?.();
+                    }}
+                  ><ControlIcon name="fullscreen" /></button>
+                </div>
+              </div>
             </div>
           </div>
         )}

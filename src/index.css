@@ -171,10 +171,15 @@ select {
 }
 .loader-name {
     font-family: var(--font-serif);
-    font-size: 2.5rem;
+    font-size: clamp(1.8rem, 5vw, 2.6rem);
     font-weight: 300;
-    letter-spacing: 0.5em;
-    color: var(--ivory);
+    letter-spacing: 0.12em;
+    color: #f9f6f1;
+    animation: loader-name-in 0.8s var(--ease-out) both;
+}
+@keyframes loader-name-in {
+    from { opacity: 0; transform: translateY(12px); letter-spacing: 0.2em; }
+    to { opacity: 1; transform: translateY(0); letter-spacing: 0.12em; }
 }
 .loader-bar {
     width: 200px;
@@ -185,8 +190,8 @@ select {
 .loader-fill {
     height: 100%;
     width: 0%;
-    background: var(--ivory);
-    transition: width 1.6s var(--ease-out);
+    background: #f9f6f1;
+    transition: width 1.25s var(--ease-out);
 }
 
 /* ── 5. TYPOGRAPHY ──────────────────────────────────────────── */
@@ -523,7 +528,7 @@ select {
     gap: 2.5rem;
 }
 .nav-link {
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
     letter-spacing: 0.18em;
     text-transform: uppercase;
@@ -1014,6 +1019,7 @@ select {
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-direction: column;
     width: min(100%, 1000px);
     height: min(100%, 900px);
 }
@@ -1022,12 +1028,76 @@ select {
     max-width: 100%;
     max-height: 100%;
     width: auto;
-    height: auto;
+    height: min(calc(100% - 76px), 820px);
     aspect-ratio: 9 / 16;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: #080808;
     object-fit: contain;
 }
+.reel-controls {
+    flex: 0 0 auto;
+    width: min(100%, 460px);
+    padding: 0.65rem 0.9rem 0.8rem;
+    color: #f9f6f1;
+    background: rgba(29, 26, 22, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.32);
+}
+.reel-timeline,
+.reel-volume {
+    appearance: none;
+    display: block;
+    height: 4px;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+    background: linear-gradient(to right, #b6a477 var(--progress, 0%), rgba(255, 255, 255, 0.24) var(--progress, 0%));
+}
+.reel-timeline { width: 100%; margin: 0 0 0.65rem; }
+.reel-volume { width: 64px; background: linear-gradient(to right, #b6a477 var(--volume, 100%), rgba(255, 255, 255, 0.24) var(--volume, 100%)); }
+.reel-timeline::-webkit-slider-thumb,
+.reel-volume::-webkit-slider-thumb {
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border: 2px solid #f9f6f1;
+    border-radius: 50%;
+    background: #b6a477;
+}
+.reel-timeline::-moz-range-thumb,
+.reel-volume::-moz-range-thumb {
+    width: 8px;
+    height: 8px;
+    border: 2px solid #f9f6f1;
+    border-radius: 50%;
+    background: #b6a477;
+}
+.reel-controls-row { display: flex; align-items: center; gap: 0.55rem; min-height: 30px; }
+.reel-control-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: #f9f6f1;
+    background: transparent;
+    font-size: 1rem;
+    cursor: pointer;
+}
+.reel-control-btn:hover { color: #d3c49c; background: rgba(255, 255, 255, 0.1); }
+.reel-control-btn:focus-visible,
+.reel-controls input:focus-visible { outline: 2px solid #d3c49c; outline-offset: 3px; }
+.reel-control-icon { display: block; width: 19px; height: 19px; }
+.reel-play-control { background: rgba(255, 255, 255, 0.1); }
+.reel-time { white-space: nowrap; color: rgba(249, 246, 241, 0.82); font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.reel-time span { color: rgba(249, 246, 241, 0.4); }
+.reel-control-spacer { flex: 1; }
 .reel-modal-close {
     position: absolute;
     top: 1rem;
@@ -1046,7 +1116,10 @@ select {
 @media (max-width: 640px) {
     .reel-modal { padding: 3.5rem 0.75rem 1rem; }
     .reel-modal-content { height: 100%; }
-    .reel-modal-video { width: 100%; height: auto; }
+    .reel-modal-video { width: min(100%, 460px); height: calc(100% - 76px); }
+    .reel-controls { width: min(100%, 460px); padding: 0.55rem 0.6rem 0.65rem; }
+    .reel-controls-row { gap: 0.35rem; }
+    .reel-volume { width: 42px; }
 }
 
 .reel-label-inner {

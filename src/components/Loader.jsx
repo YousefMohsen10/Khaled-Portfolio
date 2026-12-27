@@ -7,24 +7,25 @@ export default function Loader() {
   useEffect(() => {
     document.body.style.overflow = 'hidden';
 
-    // Start fill animation shortly after mount
+    // Fill the progress line, then fade into the home page at two seconds.
     const t1 = setTimeout(() => {
       if (fillRef.current) fillRef.current.style.width = '100%';
     }, 100);
 
-    // Hide loader after fill completes
     const t2 = setTimeout(() => {
       if (loaderRef.current) loaderRef.current.classList.add('hidden');
+    }, 1400);
+    const t3 = setTimeout(() => {
       document.body.style.overflow = '';
-    }, 1900);
+    }, 2000);
 
-    return () => { clearTimeout(t1); clearTimeout(t2); };
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
   }, []);
 
   return (
     <div className="page-loader" ref={loaderRef}>
       <div className="loader-inner">
-        <span className="loader-name">K M</span>
+        <span className="loader-name">Khaled Mohsen</span>
         <div className="loader-bar">
           <div className="loader-fill" ref={fillRef} />
         </div>
