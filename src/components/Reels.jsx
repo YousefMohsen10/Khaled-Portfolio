@@ -50,29 +50,52 @@ const reels = Object.keys(cloudinaryUrls).map((key, index) => {
   return {
     id: `r${num}`,
     num,
-    phClass: `reel-ph-${num}`,
+    phClass: `reel-ph-${(index % 4) + 1}`,
     delay: index * 150,
   };
 });
 
 export default function Reels() {
-  const [activeReel, setActiveReel] = useState(null);
-  const playerRef = useRef(null);
+  const [activeIndex, setActiveIndex] = useState(null);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [isMutedAutoplay, setIsMutedAutoplay] = useState(false);
+  const [needsManualPlay, setNeedsManualPlay] = useState(false);
+  const [hasError, setHasError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
+  const playerRef = useRef(null);
+  const hlsPromiseRef = useRef(null);
+
+  const activeReel = activeIndex !== null ? reels[activeIndex] : null;
+
+  // Preload hls.js in the background when native HLS isn't supported
   useEffect(() => {
-    if (!activeReel) return undefined;
+    const probe = document.createElement('video');
+    if (!probe.canPlayType('application/vnd.apple.mpegurl')) {
+      hlsPromiseRef.current = import('hls.js').catch(() => null);
+    }
+  }, []);
+
+  // Lock body scroll and handle keyboard navigation while modal is open
+  useEffect(() => {
+    if (activeIndex === null) return undefined;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setActiveReel(null);
+      if (event.key === 'Escape') setActiveIndex(null);
+      else if (event.key === 'ArrowRight') setActiveIndex((i) => (i + 1) % reels.length);
+      else if (event.key === 'ArrowLeft') setActiveIndex((i) => (i - 1 + reels.length) % reels.length);
     };
+
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeReel]);
+  }, [activeIndex]);
 
+  // Attach HLS stream with MP4 fallback and mobile-safe autoplay fallback
   useEffect(() => {
     const video = playerRef.current;
     if (!activeReel || !video) return undefined;
@@ -82,8 +105,44 @@ export default function Reels() {
     let hls;
     let cancelled = false;
     let usingMp4Fallback = false;
+    let recoveredMedia = false;
 
-    const play = () => video.play().catch(() => { });
+    setIsBuffering(true);
+    setIsMutedAutoplay(false);
+    setNeedsManualPlay(false);
+    setHasError(false);
+
+    const tryPlay = async () => {
+      if (cancelled) return;
+      try {
+        video.muted = false;
+        await video.play();
+        if (!cancelled) {
+          setIsMutedAutoplay(false);
+          setNeedsManualPlay(false);
+        }
+      } catch {
+        if (cancelled) return;
+        // Mobile browsers often block unmuted play() after async stream loading;
+        // fall back to muted autoplay so the video starts immediately.
+        try {
+          video.muted = true;
+          await video.play();
+          if (!cancelled) {
+            setIsMutedAutoplay(true);
+            setNeedsManualPlay(false);
+          }
+        } catch {
+          // Strictest policies (e.g., iOS Low Power Mode) require a direct tap
+          if (!cancelled) {
+            video.muted = false;
+            setIsBuffering(false);
+            setNeedsManualPlay(true);
+          }
+        }
+      }
+    };
+
     const useMp4Fallback = () => {
       if (usingMp4Fallback || cancelled) return;
       usingMp4Fallback = true;
@@ -91,45 +150,85 @@ export default function Reels() {
       hls = undefined;
       video.src = mp4Src;
       video.load();
-      play();
+      tryPlay();
     };
+
+    const onVideoError = () => {
+      if (cancelled) return;
+      if (!usingMp4Fallback) {
+        useMp4Fallback();
+      } else {
+        setIsBuffering(false);
+        setHasError(true);
+      }
+    };
+
+    video.addEventListener('error', onVideoError);
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = hlsSrc;
-      video.addEventListener('error', useMp4Fallback);
-      play();
+      video.load();
+      tryPlay();
     } else {
-      import('hls.js').then(({ default: Hls }) => {
-        if (cancelled) return;
-        if (!Hls.isSupported()) {
-          useMp4Fallback();
-          return;
-        }
-        hls = new Hls({
-          startLevel: -1,
-          capLevelToPlayerSize: true,
-          maxBufferLength: 20,
-        });
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) useMp4Fallback();
-        });
-        hls.loadSource(hlsSrc);
-        hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, play);
-      }).catch(useMp4Fallback);
+      const loader = hlsPromiseRef.current ?? import('hls.js');
+      loader
+        .then((mod) => {
+          const Hls = mod?.default;
+          if (cancelled) return;
+          if (!Hls || !Hls.isSupported()) {
+            useMp4Fallback();
+            return;
+          }
+          hls = new Hls({
+            startLevel: -1,
+            capLevelToPlayerSize: true,
+            maxBufferLength: 20,
+          });
+          hls.on(Hls.Events.ERROR, (_event, data) => {
+            if (!data.fatal) return;
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recoveredMedia) {
+              recoveredMedia = true;
+              hls.recoverMediaError();
+              return;
+            }
+            useMp4Fallback();
+          });
+          hls.loadSource(hlsSrc);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, tryPlay);
+        })
+        .catch(useMp4Fallback);
     }
 
     return () => {
       cancelled = true;
-      video.removeEventListener('error', useMp4Fallback);
+      video.removeEventListener('error', onVideoError);
       hls?.destroy();
       video.pause();
       video.removeAttribute('src');
       video.load();
     };
-  }, [activeReel]);
+  }, [activeReel, retryNonce]);
 
-  const openReel = (reel) => setActiveReel(reel);
+  const handleUnmute = () => {
+    const video = playerRef.current;
+    if (!video) return;
+    video.muted = false;
+    video.play().catch(() => {});
+    setIsMutedAutoplay(false);
+  };
+
+  const handleManualPlay = () => {
+    const video = playerRef.current;
+    if (!video) return;
+    video.muted = false;
+    setNeedsManualPlay(false);
+    setIsBuffering(true);
+    video.play().catch(() => {
+      setIsBuffering(false);
+      setNeedsManualPlay(true);
+    });
+  };
 
   return (
     <section className="section reels-section" id="reels">
@@ -145,43 +244,146 @@ export default function Reels() {
         </div>
 
         <div className="reels-grid">
-          {reels.map(({ id, num, phClass, tag }) => (
+          {reels.map(({ id, num, phClass, tag }, index) => (
             <article key={id} className="reel-item">
-              <div className="reel-frame">
-                <video
-                  className={`reel-placeholder ${phClass}`}
-                  poster={getPosterSrc(num)}
-                  playsInline
-                  preload="none"
-                  aria-label={`Reel ${num}`}
-                />
-                <button
-                  className="reel-play-btn"
-                  aria-label={`Open reel ${num}`}
-                  onClick={() => openReel({ id, num })}
-                />
-                <div className="reel-info">
-                  {tag && <span className="reel-tag">{tag}</span>}
+              <button
+                type="button"
+                className="reel-card"
+                aria-label={`Open reel ${num}`}
+                onClick={() => setActiveIndex(index)}
+              >
+                <div className={`reel-thumb-wrap ${phClass}`}>
+                  <img
+                    className="reel-thumb"
+                    src={getPosterSrc(num)}
+                    alt={`Reel ${num}`}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span className="reel-play-badge" aria-hidden="true" />
                 </div>
-              </div>
+                {tag && (
+                  <div className="reel-info">
+                    <span className="reel-tag">{tag}</span>
+                  </div>
+                )}
+              </button>
             </article>
           ))}
         </div>
 
         {activeReel && (
-          <div className="reel-modal" role="dialog" aria-modal="true" aria-label={`Reel ${activeReel.num}`} onClick={() => setActiveReel(null)}>
-            <button className="reel-modal-close" aria-label="Close video" onClick={() => setActiveReel(null)}>×</button>
+          <div
+            className="reel-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Reel ${activeReel.num}`}
+            onClick={() => setActiveIndex(null)}
+          >
+            <button
+              type="button"
+              className="reel-modal-close"
+              aria-label="Close video"
+              onClick={() => setActiveIndex(null)}
+            >
+              ×
+            </button>
+
+            <button
+              type="button"
+              className="reel-modal-nav reel-modal-nav--prev"
+              aria-label="Previous reel"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIndex((i) => (i - 1 + reels.length) % reels.length);
+              }}
+            >
+              ‹
+            </button>
+
             <div className="reel-modal-content" onClick={(event) => event.stopPropagation()}>
-              <video
-                key={activeReel.id}
-                ref={playerRef}
-                className="reel-modal-video"
-                poster={getPosterSrc(activeReel.num)}
-                controls
-                playsInline
-                preload="metadata"
-              />
+              <div className="reel-player-frame">
+                <video
+                  key={activeReel.id}
+                  ref={playerRef}
+                  className="reel-modal-video"
+                  poster={getPosterSrc(activeReel.num)}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  onWaiting={() => { if (!hasError && !needsManualPlay) setIsBuffering(true); }}
+                  onCanPlay={() => setIsBuffering(false)}
+                  onPlaying={() => {
+                    setIsBuffering(false);
+                    setNeedsManualPlay(false);
+                    if (playerRef.current && !playerRef.current.muted) {
+                      setIsMutedAutoplay(false);
+                    }
+                  }}
+                  onVolumeChange={() => {
+                    if (playerRef.current && !playerRef.current.muted) {
+                      setIsMutedAutoplay(false);
+                    }
+                  }}
+                />
+
+                {isBuffering && !hasError && (
+                  <div className="reel-modal-spinner" aria-label="Loading video">
+                    <span />
+                  </div>
+                )}
+
+                {isMutedAutoplay && !hasError && (
+                  <button
+                    type="button"
+                    className="reel-unmute-pill"
+                    onClick={handleUnmute}
+                  >
+                    Tap for sound
+                  </button>
+                )}
+
+                {needsManualPlay && !hasError && (
+                  <button
+                    type="button"
+                    className="reel-manual-play"
+                    aria-label="Play reel"
+                    onClick={handleManualPlay}
+                  >
+                    <span className="reel-manual-play-icon" aria-hidden="true" />
+                  </button>
+                )}
+
+                {hasError && (
+                  <div className="reel-modal-error">
+                    <p>Couldn&apos;t load this reel.</p>
+                    <button
+                      type="button"
+                      className="btn btn--outline reel-retry-btn"
+                      onClick={() => setRetryNonce((n) => n + 1)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="reel-modal-meta">
+                <span>{activeIndex + 1} / {reels.length}</span>
+              </div>
             </div>
+
+            <button
+              type="button"
+              className="reel-modal-nav reel-modal-nav--next"
+              aria-label="Next reel"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIndex((i) => (i + 1) % reels.length);
+              }}
+            >
+              ›
+            </button>
           </div>
         )}
 
