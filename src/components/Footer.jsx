@@ -14,7 +14,7 @@ export default function Footer() {
       <div className="container">
         <div className="footer-inner">
           <div className="footer-brand">
-            <span className="footer-logo">K · M</span>
+            <span className="footer-logo">Khaled Mohsen</span>
             <p className="footer-tagline">Reel Creator &amp; Event Photographer</p>
           </div>
 
