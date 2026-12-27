@@ -9,13 +9,21 @@ function scrollTo(id) {
 
 const links = ['reels', 'events', 'contact'];
 
-export default function MobileMenu({ open, onClose }) {
+export default function MobileMenu({ open, onClose, onNavigate }) {
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
-  const handleLink = (id) => { onClose(); scrollTo(id); };
+  const handleLink = (id) => {
+    onClose();
+    if (id === 'reels' || id === 'events') {
+      onNavigate(id === 'reels' ? '/reels' : '/photos');
+      return;
+    }
+    if (!document.getElementById(id)) onNavigate('/');
+    else scrollTo(id);
+  };
 
   return (
     <div className={`mobile-menu${open ? ' open' : ''}`}>
@@ -27,7 +35,7 @@ export default function MobileMenu({ open, onClose }) {
       <nav className="mobile-nav">
         {links.map(id => (
           <button key={id} className="mobile-nav-link" onClick={() => handleLink(id)}>
-            {id.charAt(0).toUpperCase() + id.slice(1)}
+            {id === 'events' ? 'Photos' : id.charAt(0).toUpperCase() + id.slice(1)}
           </button>
         ))}
       </nav>

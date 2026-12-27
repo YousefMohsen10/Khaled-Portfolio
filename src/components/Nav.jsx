@@ -9,11 +9,11 @@ function scrollTo(id) {
 }
 
 const links = [
-  { id: 'reels',  label: 'Reels'  },
-  { id: 'events', label: 'Events' },
+  { id: 'reels', label: 'Reels' },
+  { id: 'events', label: 'Photos' },
 ];
 
-export default function Nav({ onMenuOpen }) {
+export default function Nav({ onMenuOpen, onNavigate }) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -30,22 +30,20 @@ export default function Nav({ onMenuOpen }) {
         <a
           href="#"
           className="nav-logo"
-          onClick={e => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+          onClick={e => { e.preventDefault(); onNavigate('/'); }}
         >
-          <span className="logo-first">K</span>
-          <span className="logo-dot">·</span>
-          <span className="logo-last">M</span>
+          <span className="nav-logo-name">Khaled Mohsen</span>
         </a>
 
         <div className="nav-links">
           {links.map(({ id, label }) => (
-            <button key={id} className="nav-link" onClick={() => scrollTo(id)}>{label}</button>
+            <button key={id} className="nav-link" onClick={() => onNavigate(id === 'reels' ? '/reels' : '/photos')}>{label}</button>
           ))}
 
           {/* Theme toggle — desktop */}
           <ThemeToggle />
 
-          <button className="nav-link nav-link--cta" onClick={() => scrollTo('contact')}>
+          <button className="nav-link nav-link--cta" onClick={() => document.getElementById('contact') ? scrollTo('contact') : onNavigate('/')}>
             Contact
           </button>
         </div>
